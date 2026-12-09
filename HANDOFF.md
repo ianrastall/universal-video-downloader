@@ -34,3 +34,6 @@ Release parser benchmark on this Windows x64 host, MSVC 14.52, Rust 1.97.0.
 The command universal-video-downloader-cli bench-parser 1000000 parses seven representative
 yt-dlp lines one million times on one thread. It checks counts for all event kinds.
 Three runs took 841.5, 771.9, and 790.9 ms for 7 million lines and 11 million events.
+
+The 0.4.2 Release build passed the same corpus and event counts. Its three runs took
+812.1, 765.5, and 1026.2 ms. Debug and Release each passed all 10 CTest checks.

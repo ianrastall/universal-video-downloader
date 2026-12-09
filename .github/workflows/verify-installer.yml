@@ -1,0 +1,77 @@
+name: Verify release installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: GitHub draft release ID
+        required: true
+        type: string
+      setup_sha256:
+        description: SHA-256 of the locally built installer
+        required: true
+        type: string
+
+permissions:
+  contents: write # GitHub restricts access to draft releases to users with push access.
+
+jobs:
+  clean-install:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Download and verify the exact draft assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          SETUP_SHA256: ${{ inputs.setup_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RELEASE_ID -notmatch '^\d+$' -or $env:SETUP_SHA256 -notmatch '^[a-fA-F0-9]{64}$') {
+            throw 'A numeric release ID and a SHA-256 digest are required.'
+          }
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/$env:RELEASE_ID" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or !$release.draft) { throw 'Expected a draft release.' }
+          if ($release.target_commitish -ne $env:GITHUB_SHA) { throw 'The draft targets a different commit.' }
+          $assets = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'uvd-release-assets')
+          $headers = @{
+            Accept = 'application/octet-stream'
+            Authorization = "Bearer $env:GH_TOKEN"
+          }
+          foreach ($name in 'UniversalVideoDownloaderSetup.exe', 'SHA256SUMS.txt') {
+            $asset = $release.assets | Where-Object name -ceq $name
+            if (!$asset -or $asset.state -ne 'uploaded') { throw "Missing release asset $name." }
+            $url = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases/assets/$($asset.id)"
+            Invoke-WebRequest -Uri $url -Headers $headers -OutFile (Join-Path $assets.FullName $name)
+          }
+          $setup = Join-Path $assets.FullName 'UniversalVideoDownloaderSetup.exe'
+          $actual = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+          $sums = (Get-Content -Raw -LiteralPath (Join-Path $assets.FullName 'SHA256SUMS.txt')).Trim()
+          if ($actual -ne $env:SETUP_SHA256 -or $sums -ne "$actual  UniversalVideoDownloaderSetup.exe") {
+            throw 'The downloaded installer does not match both SHA-256 values.'
+          }
+
+      - name: Install, launch and uninstall on a clean Windows runner
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . ./installer/app.ps1
+          $shared = Join-Path $env:RUNNER_TEMP 'titania-ui'
+          git clone --quiet --depth 1 --branch v0.3.0 https://github.com/ianrastall/titania-ui.git $shared
+          if ($LASTEXITCODE -ne 0 -or (git -C $shared rev-parse HEAD) -ne '228b1a9f6dfa13970f1d8aac37855adc665d52db') {
+            throw 'Could not fetch the pinned installer test.'
+          }
+          $setup = Join-Path $env:RUNNER_TEMP 'uvd-release-assets/UniversalVideoDownloaderSetup.exe'
+          $data = New-Item -ItemType Directory -Path (Join-Path $env:LOCALAPPDATA 'UniversalVideoDownloader')
+          $queue = Join-Path $data.FullName 'queue.json'
+          Set-Content -LiteralPath $queue -Value '[{"url":"https://example.com/video","mode":"Video"}]'
+          $before = (Get-FileHash -LiteralPath $queue).Hash
+          & (Join-Path $shared 'tools/Test-TitaniaInstall.ps1') @App -Setup $setup -CliExe 'universal-video-downloader-cli.exe'
+          if ((Get-FileHash -LiteralPath $queue).Hash -ne $before) { throw 'Setup or uninstall changed saved queue data.' }
+          Write-Output 'The existing queue was preserved through install and uninstall.'
