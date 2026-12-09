@@ -1,0 +1,25 @@
+find_program(CARGO cargo REQUIRED)
+set(rust_target x86_64-pc-windows-msvc)
+set(rust_dir "${PROJECT_BINARY_DIR}/cargo")
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    set(rust_profile debug)
+else()
+    set(rust_profile release)
+    set(rust_flags --release)
+endif()
+set(rust_library "${rust_dir}/${rust_target}/${rust_profile}/uvd_parser.lib")
+add_custom_command(OUTPUT "${rust_library}"
+    COMMAND "${CARGO}" build --locked --target ${rust_target} --target-dir "${rust_dir}" ${rust_flags}
+    DEPENDS src/lib.rs Cargo.toml ../Cargo.toml ../Cargo.lock ../rust-toolchain.toml
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" VERBATIM)
+add_custom_target(uvd_rust_build DEPENDS "${rust_library}")
+add_library(uvd_rust STATIC IMPORTED GLOBAL)
+set_target_properties(uvd_rust PROPERTIES IMPORTED_LOCATION "${rust_library}")
+add_dependencies(uvd_rust uvd_rust_build)
+
+add_library(core STATIC src/version.cpp src/core.cpp include/universalvideodownloader/core.hpp)
+set_target_properties(core PROPERTIES OUTPUT_NAME universalvideodownloadercore)
+target_include_directories(core PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(core PRIVATE uvd_rust bcrypt ntdll userenv ws2_32 advapi32)
+configure_file(src/version_config.hpp.in version_config.hpp @ONLY)
+titania_set_warnings(core WARNINGS_AS_ERRORS)

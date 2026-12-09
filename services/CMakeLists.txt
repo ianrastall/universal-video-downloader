@@ -1,0 +1,12 @@
+find_package(miniz CONFIG REQUIRED)
+add_library(services STATIC src/storage.cpp src/process.cpp src/tools.cpp src/clipboard.cpp)
+target_include_directories(services PUBLIC include)
+if(DEFINED ENV{WindowsSdkDir} AND DEFINED ENV{WindowsSDKVersion})
+    file(TO_CMAKE_PATH "$ENV{WindowsSdkDir}/Include/$ENV{WindowsSDKVersion}/cppwinrt" cppwinrt_include)
+    target_include_directories(services SYSTEM PRIVATE "${cppwinrt_include}")
+else()
+    target_include_directories(services SYSTEM PRIVATE
+        "C:/Program Files (x86)/Windows Kits/10/Include/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}/cppwinrt")
+endif()
+target_link_libraries(services PUBLIC core Qt6::Core PRIVATE miniz::miniz winhttp windowsapp shell32 ole32)
+titania_set_warnings(services)

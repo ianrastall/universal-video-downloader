@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 — 8 December 2026
+
+- Replace the WinUI application with a native Titania Qt desktop workspace.
+- Upgrade in place and import Jupiter preferences and unfinished queue entries.
+- Install Libation as an optional, checksum-verified tool. Open its GUI from Audible Library to manage sign-in.
+
 ## 0.3.1 — 20 November 2026
 
 - Corrected text on the Audible Library page.
