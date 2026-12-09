@@ -30,6 +30,7 @@ protected:
 private:
     void commands();
     void panes();
+    void restoreDockLayout(const QByteArray& state);
     void showSettings();
     void refreshLog();
     void refreshActions();

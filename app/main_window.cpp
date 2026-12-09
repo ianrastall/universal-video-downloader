@@ -6,6 +6,7 @@
 #include <titania/settings_window.hpp>
 #include <titania/theme.hpp>
 
+#include <DockAreaTitleBar.h>
 #include <DockAreaWidget.h>
 #include <DockManager.h>
 #include <DockWidget.h>
@@ -108,13 +109,13 @@ MainWindow::MainWindow(MainViewModel& model, bool smoke) : model_(model), smoke_
     setAcceptDrops(true);
     commands();
     panes();
+    QByteArray dockState;
     if (!smoke_) {
         auto storage = windowSettings();
         restoredGeometry_ = restoreGeometry(storage.value("window/geometry").toByteArray());
-        docks_->restoreState(storage.value("window/docks").toByteArray());
+        dockState = storage.value("window/docks").toByteArray();
     }
-    // Style the tabs after ADS has attached them and restored their saved layout.
-    titania::styleDockManager(*docks_);
+    restoreDockLayout(dockState);
     statusBar()->showMessage("Loading queue…");
     connect(&model_, &MainViewModel::initialized, this, [this] {
         importAppearance();
@@ -236,12 +237,19 @@ void MainWindow::commands()
 
 void MainWindow::panes()
 {
+    ads::CDockManager::setConfigFlag(ads::CDockManager::DockAreaHasCloseButton, false);
     docks_ = new ads::CDockManager(this);
     setCentralWidget(docks_);
+    connect(docks_, &ads::CDockManager::dockAreaCreated, this, [](ads::CDockAreaWidget* area) {
+        area->titleBar()->setContextMenuPolicy(Qt::PreventContextMenu);
+    });
     auto dock = [this](const QString& key, const QString& caption, QVBoxLayout* layout) {
         auto* panel = new ads::CDockWidget(docks_, caption);
         panel->setObjectName(key);
         panel->setWidget(layout->parentWidget());
+        panel->setFeature(ads::CDockWidget::DockWidgetClosable, false);
+        panel->tabWidget()->setContextMenuPolicy(Qt::PreventContextMenu);
+        panel->setToggleViewActionMode(ads::CDockWidget::ActionModeShow);
         view_->addAction(panel->toggleViewAction());
         return panel;
     };
@@ -352,6 +360,24 @@ void MainWindow::panes()
     connect(&model_.clipboard, &QAbstractItemModel::modelReset, this, [this] { refreshActions(); });
 }
 
+void MainWindow::restoreDockLayout(const QByteArray& state)
+{
+    if (!state.isEmpty()) {
+        docks_->restoreState(state);
+        for (auto* dock : docks_->dockWidgetsMap()) {
+            if (!dock->isClosed()) continue;
+            auto* area = dock->dockAreaWidget();
+            auto* selected = area ? area->currentDockWidget() : nullptr;
+            dock->toggleView(true);
+            if (selected && !selected->isClosed() && area == dock->dockAreaWidget()) {
+                area->setCurrentDockWidget(selected);
+            }
+        }
+    }
+    // Style the tabs after ADS has attached them and restored their saved layout.
+    titania::styleDockManager(*docks_);
+}
+
 int MainWindow::selectedJob() const { return queue_->currentIndex().row(); }
 
 void MainWindow::refreshActions()
@@ -424,6 +450,29 @@ void MainWindow::dropEvent(QDropEvent* event)
 
 bool MainWindow::smokeTest()
 {
+    for (const auto* key : {"queue", "clipboard", "tools", "audible", "log"}) {
+        auto* dock = docks_->findDockWidget(key);
+        if (!dock) return false;
+        auto* tab = dock->tabWidget();
+        auto* area = dock->dockAreaWidget();
+        auto* closeTab = tab->findChild<QAbstractButton*>("tabCloseButton");
+        if (dock->features().testFlag(ads::CDockWidget::DockWidgetClosable)
+            || dock->toggleViewAction()->isCheckable() || tab->contextMenuPolicy() != Qt::PreventContextMenu
+            || area->titleBar()->contextMenuPolicy() != Qt::PreventContextMenu
+            || (closeTab && closeTab->isVisible()) || area->titleBarButton(ads::TitleBarButtonClose)->isVisible()) {
+            qWarning("Dock pane can be closed: %s", key);
+            return false;
+        }
+        dock->toggleViewAction()->trigger();
+        dock->toggleViewAction()->trigger();
+        if (dock->isClosed() || !tab->isActiveTab()) return false;
+    }
+    auto* toolsDock = docks_->findDockWidget("tools");
+    toolsDock->toggleView(false);
+    if (!toolsDock->isClosed()) return false;
+    restoreDockLayout(docks_->saveState());
+    if (toolsDock->isClosed()) return false;
+    queueDock_->dockAreaWidget()->setCurrentDockWidget(queueDock_);
     const auto tabLabelsReadable = [this](const char* selected) {
         // Render the current layout so Qt has polished the tab labels before reading their palettes.
         if (docks_->grab().isNull()) return false;

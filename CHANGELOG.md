@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2 — 8 December 2026
+
+- Keep all panes open and remove their Close buttons. Reopen panes hidden by an older layout.
+
 ## 0.4.1 — 8 December 2026
 
 - Keep all dock tab labels readable at startup and when switching panes.
