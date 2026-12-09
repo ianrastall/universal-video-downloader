@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1 — 8 December 2026
+
+- Keep all dock tab labels readable at startup and when switching panes.
+
 ## 0.4.0 — 8 December 2026
 
 - Replace the WinUI application with a native Titania Qt desktop workspace.

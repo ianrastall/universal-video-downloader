@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(UniversalVideoDownloader VERSION 0.4.0 LANGUAGES C CXX)
+project(UniversalVideoDownloader VERSION 0.4.1 LANGUAGES C CXX)
 
 include(FetchContent)
 FetchContent_Declare(titania_ui

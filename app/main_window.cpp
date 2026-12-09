@@ -9,6 +9,8 @@
 #include <DockAreaWidget.h>
 #include <DockManager.h>
 #include <DockWidget.h>
+#include <DockWidgetTab.h>
+#include <ElidingLabel.h>
 #include <QAction>
 #include <QClipboard>
 #include <algorithm>
@@ -111,6 +113,8 @@ MainWindow::MainWindow(MainViewModel& model, bool smoke) : model_(model), smoke_
         restoredGeometry_ = restoreGeometry(storage.value("window/geometry").toByteArray());
         docks_->restoreState(storage.value("window/docks").toByteArray());
     }
+    // Style the tabs after ADS has attached them and restored their saved layout.
+    titania::styleDockManager(*docks_);
     statusBar()->showMessage("Loading queue…");
     connect(&model_, &MainViewModel::initialized, this, [this] {
         importAppearance();
@@ -234,7 +238,6 @@ void MainWindow::panes()
 {
     docks_ = new ads::CDockManager(this);
     setCentralWidget(docks_);
-    titania::styleDockManager(*docks_);
     auto dock = [this](const QString& key, const QString& caption, QVBoxLayout* layout) {
         auto* panel = new ads::CDockWidget(docks_, caption);
         panel->setObjectName(key);
@@ -421,6 +424,29 @@ void MainWindow::dropEvent(QDropEvent* event)
 
 bool MainWindow::smokeTest()
 {
+    const auto tabLabelsReadable = [this](const char* selected) {
+        // Render the current layout so Qt has polished the tab labels before reading their palettes.
+        if (docks_->grab().isNull()) return false;
+        for (const auto* key : {"queue", "clipboard", "tools", "audible"}) {
+            const auto* dock = docks_->findDockWidget(key);
+            if (!dock) return false;
+            const auto* tab = dock->tabWidget();
+            const auto* title = tab->findChild<ads::CElidingLabel*>();
+            const auto background = tab->isActiveTab() ? QPalette::Base : QPalette::Button;
+            if (!tab->isVisible() || !title || !title->isVisible() || title->text() != tab->text()
+                || titania::contrastRatio(title->palette().color(QPalette::WindowText), qApp->palette().color(background)) < 4.5) {
+                qWarning("Unreadable dock tab label %s with %s selected", key, selected);
+                return false;
+            }
+        }
+        return true;
+    };
+    if (!tabLabelsReadable("queue")) return false;
+    for (const auto* key : {"clipboard", "tools", "audible", "queue"}) {
+        auto* dock = docks_->findDockWidget(key);
+        dock->dockAreaWidget()->setCurrentDockWidget(dock);
+        if (!dock->tabWidget()->isActiveTab() || !tabLabelsReadable(key)) return false;
+    }
     showSettings();
     return queueDock_ && logDock_ && settings_ && queue_->model() == &model_.jobs
         && clipboard_->model() == &model_.clipboard && tools_->model() == &model_.tools
